@@ -1,5 +1,6 @@
 // Usage: minirobi_sim <config.cfg> <out.csv>
-// Open-loop (zero torque) run of the robot; logs one CSV row per control period.
+// Open-loop (zero torque) run of the robot; logs one CSV row per control
+// period.
 
 #include <cmath>
 #include <cstdio>
@@ -15,13 +16,17 @@ namespace {
 
 std::map<std::string, double> read_config(const std::string& path) {
     std::ifstream in(path);
-    if (!in) throw std::runtime_error("cannot open config: " + path);
+    if (!in) {
+        throw std::runtime_error("cannot open config: " + path);
+    }
     std::map<std::string, double> values;
     std::string line;
     while (std::getline(in, line)) {
         line = line.substr(0, line.find('#'));
         const auto eq = line.find('=');
-        if (eq == std::string::npos) continue;
+        if (eq == std::string::npos) {
+            continue;
+        }
         std::string key = line.substr(0, eq);
         key.erase(key.find_last_not_of(" \t") + 1);
         key.erase(0, key.find_first_not_of(" \t"));
@@ -32,7 +37,9 @@ std::map<std::string, double> read_config(const std::string& path) {
 
 double get(const std::map<std::string, double>& cfg, const std::string& key) {
     const auto it = cfg.find(key);
-    if (it == cfg.end()) throw std::runtime_error("missing config key: " + key);
+    if (it == cfg.end()) {
+        throw std::runtime_error("missing config key: " + key);
+    }
     return it->second;
 }
 
@@ -60,18 +67,28 @@ int main(int argc, char** argv) {
         const double fall_angle = std::acos(-1.0) / 2.0;
 
         std::ofstream out(argv[2]);
-        if (!out) throw std::runtime_error(std::string("cannot open output: ") + argv[2]);
+        if (!out) {
+            throw std::runtime_error(std::string("cannot open output: ") +
+                                     argv[2]);
+        }
         out.precision(9);
-        for (const auto& [key, value] : cfg) out << "# " << key << " = " << value << "\n";
+        for (const auto& [key, value] : cfg) {
+            out << "# " << key << " = " << value << "\n";
+        }
         out << "t,x,x_dot,theta,theta_dot,tau\n";
 
         minirobi::State s{0.0, 0.0, get(cfg, "theta0"), 0.0};
         const long steps = static_cast<long>(std::llround(t_end / control_dt));
         for (long k = 0; k <= steps; ++k) {
             const double tau = 0.0;  // no controller yet: free fall
-            out << k * control_dt << "," << s[0] << "," << s[1] << "," << s[2] << "," << s[3] << "," << tau << "\n";
-            if (std::abs(s[2]) >= fall_angle) break;
-            for (int i = 0; i < substeps; ++i) s = minirobi::rk4_step(p, s, tau, control_dt / substeps);
+            out << k * control_dt << "," << s[0] << "," << s[1] << "," << s[2]
+                << "," << s[3] << "," << tau << "\n";
+            if (std::abs(s[2]) >= fall_angle) {
+                break;
+            }
+            for (int i = 0; i < substeps; ++i) {
+                s = minirobi::rk4_step(p, s, tau, control_dt / substeps);
+            }
         }
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << "\n";

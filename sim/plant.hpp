@@ -18,12 +18,25 @@ struct Params {
 // [x, x_dot, theta, theta_dot]: wheel position, forward lean from upright.
 using State = std::array<double, 4>;
 
+// Lumped inertia terms of the equations of motion (see the model derivation).
+struct Lumped {
+    double a;  // effective total mass, wheel rotation included
+    double b;  // coupling between driving and tilting
+    double c;  // body inertia about the axle
+};
+
+inline Lumped lump(const Params& p) {
+    const double r = p.wheel_radius;
+    const double l = p.body_com_height;
+    return {p.wheel_mass + p.wheel_inertia / (r * r) + p.body_mass,
+            p.body_mass * l,
+            p.body_inertia + p.body_mass * l * l};
+}
+
 // Planar wheeled inverted pendulum, rolling without slipping, torque `tau`
 // acts between wheels and body (positive accelerates forward).
 inline State derivative(const Params& p, const State& s, double tau) {
-    const double a = p.wheel_mass + p.wheel_inertia / (p.wheel_radius * p.wheel_radius) + p.body_mass;
-    const double b = p.body_mass * p.body_com_height;
-    const double c = p.body_inertia + p.body_mass * p.body_com_height * p.body_com_height;
+    const auto [a, b, c] = lump(p);
 
     const double sin_th = std::sin(s[2]);
     const double cos_th = std::cos(s[2]);
@@ -31,7 +44,8 @@ inline State derivative(const Params& p, const State& s, double tau) {
 
     // [a, b cos; b cos, c] * [xdd; thdd] = [rhs1; rhs2]
     const double rhs1 = tau / p.wheel_radius + b * sin_th * th_dot * th_dot;
-    const double rhs2 = -tau + p.body_mass * p.gravity * p.body_com_height * sin_th;
+    const double rhs2 =
+        -tau + p.body_mass * p.gravity * p.body_com_height * sin_th;
 
     const double det = a * c - b * b * cos_th * cos_th;
     const double xdd = (c * rhs1 - b * cos_th * rhs2) / det;
@@ -42,7 +56,9 @@ inline State derivative(const Params& p, const State& s, double tau) {
 inline State rk4_step(const Params& p, const State& s, double tau, double dt) {
     auto advance = [](const State& y, const State& k, double h) {
         State r{};
-        for (std::size_t i = 0; i < r.size(); ++i) r[i] = y[i] + h * k[i];
+        for (std::size_t i = 0; i < r.size(); ++i) {
+            r[i] = y[i] + h * k[i];
+        }
         return r;
     };
     const State k1 = derivative(p, s, tau);
@@ -50,18 +66,20 @@ inline State rk4_step(const Params& p, const State& s, double tau, double dt) {
     const State k3 = derivative(p, advance(s, k2, 0.5 * dt), tau);
     const State k4 = derivative(p, advance(s, k3, dt), tau);
     State r{};
-    for (std::size_t i = 0; i < r.size(); ++i)
+    for (std::size_t i = 0; i < r.size(); ++i) {
         r[i] = s[i] + dt / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
+    }
     return r;
 }
 
-// Kinetic + potential energy, constant for tau = 0 (used to validate the model).
+// Kinetic + potential energy, constant for tau = 0 (validates the model).
 inline double energy(const Params& p, const State& s) {
-    const double a = p.wheel_mass + p.wheel_inertia / (p.wheel_radius * p.wheel_radius) + p.body_mass;
-    const double b = p.body_mass * p.body_com_height;
-    const double c = p.body_inertia + p.body_mass * p.body_com_height * p.body_com_height;
-    const double kinetic = 0.5 * a * s[1] * s[1] + b * std::cos(s[2]) * s[1] * s[3] + 0.5 * c * s[3] * s[3];
-    const double potential = p.body_mass * p.gravity * p.body_com_height * std::cos(s[2]);
+    const auto [a, b, c] = lump(p);
+    const double kinetic = 0.5 * a * s[1] * s[1] +
+                           b * std::cos(s[2]) * s[1] * s[3] +
+                           0.5 * c * s[3] * s[3];
+    const double potential =
+        p.body_mass * p.gravity * p.body_com_height * std::cos(s[2]);
     return kinetic + potential;
 }
 

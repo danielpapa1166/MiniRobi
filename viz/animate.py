@@ -28,7 +28,12 @@ def main():
     ap.add_argument("log")
     ap.add_argument("--save", help="write a .gif instead of opening a window")
     ap.add_argument("--fps", type=int, default=30)
-    ap.add_argument("--speed", type=float, default=1.0, help="playback speed, 0.25 = 4x slow motion")
+    ap.add_argument(
+        "--speed",
+        type=float,
+        default=1.0,
+        help="playback speed, 0.25 = 4x slow motion",
+    )
     args = ap.parse_args()
     if args.save:
         matplotlib.use("Agg")
@@ -63,16 +68,28 @@ def main():
         phi = x[i] / r  # rolling without slipping
         axle = np.array([x[i], r])
         wheel.center = axle
-        spoke.set_data([axle[0], axle[0] + r * np.sin(phi)], [axle[1], axle[1] - r * np.cos(phi)])
+        spoke.set_data(
+            [axle[0], axle[0] + r * np.sin(phi)],
+            [axle[1], axle[1] - r * np.cos(phi)],
+        )
         direction = np.array([np.sin(th[i]), np.cos(th[i])])
         tip = axle + pole_len * direction
         pole.set_data([axle[0], tip[0]], [axle[1], tip[1]])
         c = axle + l * direction
         com.set_data([c[0]], [c[1]])
-        label.set_text(f"t = {t[i]:.2f} s   theta = {np.degrees(th[i]):.1f} deg")
+        label.set_text(
+            f"t = {t[i]:.2f} s   theta = {np.degrees(th[i]):.1f} deg"
+        )
         return wheel, spoke, pole, com, label
 
-    anim = FuncAnimation(fig, draw, frames=frames, interval=1000 / (args.fps * args.speed), blit=False, repeat=False)
+    anim = FuncAnimation(
+        fig,
+        draw,
+        frames=frames,
+        interval=1000 / (args.fps * args.speed),
+        blit=False,
+        repeat=False,
+    )
     if args.save:
         anim.save(args.save, writer=PillowWriter(fps=args.fps * args.speed))
         print(f"saved {args.save}")
