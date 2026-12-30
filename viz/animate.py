@@ -76,8 +76,10 @@ def main():
         phi = x[i] / r  # rolling without slipping
         axle = np.array([x[i], r])
         wheel.center = axle
+        # Rolling forward turns the wheel clockwise: a spoke that starts
+        # pointing down swings backwards (towards -x).
         spoke.set_data(
-            [axle[0], axle[0] + r * np.sin(phi)],
+            [axle[0], axle[0] - r * np.sin(phi)],
             [axle[1], axle[1] - r * np.cos(phi)],
         )
         direction = np.array([np.sin(th[i]), np.cos(th[i])])
