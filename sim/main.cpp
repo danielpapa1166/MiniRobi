@@ -3,47 +3,13 @@
 // period.
 
 #include <cmath>
-#include <cstdio>
 #include <fstream>
 #include <iostream>
-#include <map>
-#include <stdexcept>
 #include <string>
 
-#include "plant.hpp"
+#include "config.hpp"
 
-namespace {
-
-std::map<std::string, double> read_config(const std::string& path) {
-    std::ifstream in(path);
-    if (!in) {
-        throw std::runtime_error("cannot open config: " + path);
-    }
-    std::map<std::string, double> values;
-    std::string line;
-    while (std::getline(in, line)) {
-        line = line.substr(0, line.find('#'));
-        const auto eq = line.find('=');
-        if (eq == std::string::npos) {
-            continue;
-        }
-        std::string key = line.substr(0, eq);
-        key.erase(key.find_last_not_of(" \t") + 1);
-        key.erase(0, key.find_first_not_of(" \t"));
-        values[key] = std::stod(line.substr(eq + 1));
-    }
-    return values;
-}
-
-double get(const std::map<std::string, double>& cfg, const std::string& key) {
-    const auto it = cfg.find(key);
-    if (it == cfg.end()) {
-        throw std::runtime_error("missing config key: " + key);
-    }
-    return it->second;
-}
-
-}  // namespace
+using minirobi::get;
 
 int main(int argc, char** argv) {
     if (argc != 3) {
@@ -51,15 +17,8 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
-        const auto cfg = read_config(argv[1]);
-        minirobi::Params p;
-        p.wheel_mass = get(cfg, "wheel_mass");
-        p.wheel_radius = get(cfg, "wheel_radius");
-        p.wheel_inertia = get(cfg, "wheel_inertia");
-        p.body_mass = get(cfg, "body_mass");
-        p.body_com_height = get(cfg, "body_com_height");
-        p.body_inertia = get(cfg, "body_inertia");
-        p.gravity = get(cfg, "gravity");
+        const auto cfg = minirobi::read_config(argv[1]);
+        const auto p = minirobi::load_params(cfg);
 
         const double control_dt = 1.0 / get(cfg, "control_rate_hz");
         const int substeps = static_cast<int>(get(cfg, "plant_substeps"));
