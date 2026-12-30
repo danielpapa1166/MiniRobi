@@ -88,3 +88,24 @@ Kd = 0.037 (natural frequency about 29 rad/s, damping about 0.7).
 
 The wheel position keeps its double pole at 0, so the robot balances but drifts
 at constant velocity; this is what the outer velocity loop (MR-4) removes.
+
+## Velocity loop (MR-4)
+
+Cascade: `theta_ref = Kv*(v_ref - v) + Ki_v * integral(v_ref - v)`, clamped to
+`angle_limit`, feeds the angle loop above (`controller/cascade.hpp`). Leaning
+forward makes the robot accelerate forward (about 6 m/s^2 per rad for the
+default parameters), so a positive velocity error asks for a positive lean.
+
+Tuning was done on the linearized model with the loop closed (states
+`x, v, theta, theta_dot` plus the velocity integrator):
+- `x` keeps one pole at 0: velocity is controlled, position is not, so the
+  robot settles at a standstill but not back at its start.
+- The loop is **unstable above Kv of about 0.38**: the wheel first moves the
+  wrong way when the robot leans (non-minimum phase), so the outer loop must
+  stay slow compared with the inner one.
+- Chosen `Kv = 0.25`, `Ki_v = 0.2` (about 1.5x margin): all non-zero poles are
+  at -1.05 rad/s or faster, i.e. it takes about 4 s to settle.
+
+Simulated (`config/robot.cfg`): after the shove at 1.5 s the drift decays to
+under 1 mm/s by 6 s; the 0.2 m/s step at 6 s peaks at 0.23 m/s (about 17 %
+overshoot) and settles. Peak torque stays below 0.06 N*m.

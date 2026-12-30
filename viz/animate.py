@@ -1,6 +1,7 @@
 """Animate a MiniRobi CSV log: wheel as a circle, body as a pole.
 
-usage: python3 viz/animate.py <log.csv> [--speed 0.25] [--save out.gif]
+usage: python3 viz/animate.py <log.csv> [--speed 0.25] [--fixed]
+                              [--save out.gif]
 """
 import argparse
 
@@ -34,6 +35,11 @@ def main():
         default=1.0,
         help="playback speed, 0.25 = 4x slow motion",
     )
+    ap.add_argument(
+        "--fixed",
+        action="store_true",
+        help="fixed camera instead of following the robot",
+    )
     args = ap.parse_args()
     if args.save:
         matplotlib.use("Agg")
@@ -52,6 +58,8 @@ def main():
     fig, ax = plt.subplots(figsize=(7, 4))
     margin = pole_len + r
     ax.set_xlim(x.min() - margin, x.max() + margin)
+    if not args.fixed:
+        ax.set_xlim(-2 * margin, 2 * margin)
     ax.set_ylim(-0.02, 2 * r + pole_len + 0.02)
     ax.set_aspect("equal")
     ax.axhline(0.0, color="k", lw=1)
@@ -77,8 +85,11 @@ def main():
         pole.set_data([axle[0], tip[0]], [axle[1], tip[1]])
         c = axle + l * direction
         com.set_data([c[0]], [c[1]])
+        if not args.fixed:
+            ax.set_xlim(x[i] - 2 * margin, x[i] + 2 * margin)
         label.set_text(
             f"t = {t[i]:.2f} s   theta = {np.degrees(th[i]):.1f} deg"
+            f"   v = {d['x_dot'][i]:.2f} m/s"
         )
         return wheel, spoke, pole, com, label
 

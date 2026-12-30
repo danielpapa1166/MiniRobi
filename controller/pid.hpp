@@ -30,7 +30,7 @@ public:
         const Real candidate = integral_ + gains_.ki * error * dt;
 
         const Real unsaturated = proportional + candidate + derivative;
-        const Real output = clamp(unsaturated);
+        const Real output = clamp_symmetric(unsaturated, gains_.torque_limit);
 
         // Anti-windup: freeze the integrator while saturated and still
         // pushing further into the limit.
@@ -43,20 +43,6 @@ public:
     }
 
 private:
-    Real clamp(Real value) const {
-        const Real limit = gains_.torque_limit;
-        if (limit <= 0) {
-            return value;
-        }
-        if (value > limit) {
-            return limit;
-        }
-        if (value < -limit) {
-            return -limit;
-        }
-        return value;
-    }
-
     PidGains gains_{};
     Real setpoint_ = 0;
     Real integral_ = 0;

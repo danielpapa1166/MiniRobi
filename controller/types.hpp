@@ -19,5 +19,19 @@ struct Measurement {
     Real wheel_position;  // m
 };
 
+// Symmetric clamp; limit <= 0 means unlimited.
+inline Real clamp_symmetric(Real value, Real limit) {
+    if (limit <= 0) {
+        return value;
+    }
+    if (value > limit) {
+        return limit;
+    }
+    if (value < -limit) {
+        return -limit;
+    }
+    return value;
+}
+
 }  // namespace ctrl
 }  // namespace minirobi
