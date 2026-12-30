@@ -1,1 +1,10 @@
 # Mini Robi
+
+<div align="center">
+
+### Only in simulation yet
+
+<img src="docs/balance.gif" alt="Self-balancing robot simulation" width="600">
+
+</div>
+
