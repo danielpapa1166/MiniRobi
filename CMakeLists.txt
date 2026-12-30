@@ -9,12 +9,25 @@ endif()
 
 add_compile_options(-Wall -Wextra -Wpedantic)
 
+add_library(minirobi_controller INTERFACE)
+target_include_directories(minirobi_controller INTERFACE controller)
+
 add_executable(minirobi_sim sim/main.cpp)
+target_link_libraries(minirobi_sim PRIVATE minirobi_controller)
 add_executable(model_probe sim/model_probe.cpp)
 
 enable_testing()
 add_executable(test_plant sim/test_plant.cpp)
 add_test(NAME plant COMMAND test_plant)
+
+add_executable(test_pid controller/test_pid.cpp)
+target_link_libraries(test_pid PRIVATE minirobi_controller)
+add_test(NAME pid COMMAND test_pid)
+
+add_executable(test_closed_loop sim/test_closed_loop.cpp)
+target_link_libraries(test_closed_loop PRIVATE minirobi_controller)
+add_test(NAME closed_loop
+         COMMAND test_closed_loop ${CMAKE_SOURCE_DIR}/config/robot.cfg)
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)

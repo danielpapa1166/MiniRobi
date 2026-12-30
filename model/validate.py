@@ -123,7 +123,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         config = pathlib.Path(tmp) / "small.cfg"
         config.write_text(
-            text + f"\ntheta0 = {theta0}\nt_end = {t_end}\n"
+            text
+            + f"\ntheta0 = {theta0}\nt_end = {t_end}\n"
+            + "controller = 0\npush_theta_dot = 0\n"
         )
         csv = pathlib.Path(tmp) / "run.csv"
         subprocess.run([args.sim, str(config), str(csv)], check=True)

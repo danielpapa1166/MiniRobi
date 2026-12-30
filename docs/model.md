@@ -77,3 +77,14 @@ are sensitive to sign errors.
 Limits: both derivations share the modelling assumptions (rolling without
 slipping, lumped wheels, no friction or motor dynamics). The checks verify the
 math and the code, not the assumptions.
+
+## Closed loop (MR-3)
+
+`tau = Kp*theta + Kd*theta_dot` (+ optional integral). The lean dynamics
+reduce exactly to `thdd = 250 theta - 1070 tau` for the default parameters,
+so the closed loop is `s^2 + 1070 Kd s + (1070 Kp - 250) = 0`: stable iff
+`Kp > 0.23 N*m/rad` and `Kd > 0`. Defaults in `config/robot.cfg`: Kp = 1.0,
+Kd = 0.037 (natural frequency about 29 rad/s, damping about 0.7).
+
+The wheel position keeps its double pole at 0, so the robot balances but drifts
+at constant velocity; this is what the outer velocity loop (MR-4) removes.

@@ -1,0 +1,86 @@
+#pragma once
+
+#include <cmath>
+
+#include "config.hpp"
+#include "pid.hpp"
+#include "plant.hpp"
+
+namespace minirobi {
+
+struct Setup {
+    Params plant;
+    ctrl::PidGains gains;
+    bool controller_enabled = false;
+    double control_dt = 0.005;
+    int substeps = 1;
+    double t_end = 1.0;
+    double theta0 = 0.0;
+    // One-off kick of the pitch rate (a shove), applied at push_time.
+    double push_time = 0.0;
+    double push_theta_dot = 0.0;
+};
+
+inline Setup load_setup(const Config& cfg) {
+    Setup setup;
+    setup.plant = load_params(cfg);
+    setup.gains.kp = static_cast<ctrl::Real>(get(cfg, "kp"));
+    setup.gains.ki = static_cast<ctrl::Real>(get(cfg, "ki"));
+    setup.gains.kd = static_cast<ctrl::Real>(get(cfg, "kd"));
+    setup.gains.torque_limit =
+        static_cast<ctrl::Real>(get(cfg, "torque_limit"));
+    setup.controller_enabled = get(cfg, "controller") != 0.0;
+    setup.control_dt = 1.0 / get(cfg, "control_rate_hz");
+    setup.substeps = static_cast<int>(get(cfg, "plant_substeps"));
+    setup.t_end = get(cfg, "t_end");
+    setup.theta0 = get(cfg, "theta0");
+    setup.push_time = get(cfg, "push_time");
+    setup.push_theta_dot = get(cfg, "push_theta_dot");
+    return setup;
+}
+
+// Sensor step: ideal for now; noise and filtering will go here.
+inline ctrl::Measurement measure(const State& s) {
+    using ctrl::Real;
+    return {static_cast<Real>(s[2]), static_cast<Real>(s[3]),
+            static_cast<Real>(s[1]), static_cast<Real>(s[0])};
+}
+
+// Runs the loop: push, sense, control (torque held over the control period),
+// integrate. `log(t, state, tau)` is called once per control period.
+// Returns true if the robot fell over (|theta| >= 90 deg).
+template <typename Logger>
+bool simulate(const Setup& setup, Logger&& log) {
+    const double fall_angle = std::acos(-1.0) / 2.0;
+    ctrl::AnglePid pid(setup.gains);
+    State s{0.0, 0.0, setup.theta0, 0.0};
+    bool pushed = false;
+
+    const long steps = static_cast<long>(std::llround(setup.t_end /
+                                                      setup.control_dt));
+    for (long k = 0; k <= steps; ++k) {
+        const double t = static_cast<double>(k) * setup.control_dt;
+        if (!pushed && t >= setup.push_time) {
+            s[3] += setup.push_theta_dot;
+            pushed = true;
+        }
+
+        double tau = 0.0;
+        if (setup.controller_enabled) {
+            tau = pid.step(measure(s),
+                           static_cast<ctrl::Real>(setup.control_dt));
+        }
+        log(t, s, tau);
+
+        if (std::abs(s[2]) >= fall_angle) {
+            return true;
+        }
+        const double dt_plant = setup.control_dt / setup.substeps;
+        for (int i = 0; i < setup.substeps; ++i) {
+            s = rk4_step(setup.plant, s, tau, dt_plant);
+        }
+    }
+    return false;
+}
+
+}  // namespace minirobi
