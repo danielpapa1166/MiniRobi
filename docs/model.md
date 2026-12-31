@@ -81,10 +81,11 @@ math and the code, not the assumptions.
 ## Closed loop (MR-3)
 
 `tau = Kp*theta + Kd*theta_dot` (+ optional integral). The lean dynamics
-reduce exactly to `thdd = 250 theta - 1070 tau` for the default parameters,
-so the closed loop is `s^2 + 1070 Kd s + (1070 Kp - 250) = 0`: stable iff
-`Kp > 0.23 N*m/rad` and `Kd > 0`. Defaults in `config/robot.cfg`: Kp = 1.0,
-Kd = 0.037 (natural frequency about 29 rad/s, damping about 0.7).
+reduce exactly to `thdd = 250 theta - 1518 tau` for the default parameters
+(48 mm wheels, see `config/robot.cfg`), so the closed loop is
+`s^2 + 1518 Kd s + (1518 Kp - 250) = 0`: stable iff
+`Kp > 0.165 N*m/rad` and `Kd > 0`. Defaults in `config/robot.cfg`: Kp = 1.0,
+Kd = 0.037 (natural frequency about 36 rad/s, damping about 0.8).
 
 The wheel position keeps its double pole at 0, so the robot balances but drifts
 at constant velocity; this is what the outer velocity loop (MR-4) removes.
@@ -93,7 +94,7 @@ at constant velocity; this is what the outer velocity loop (MR-4) removes.
 
 Cascade: `theta_ref = Kv*(v_ref - v) + Ki_v * integral(v_ref - v)`, clamped to
 `angle_limit`, feeds the angle loop above (`controller/cascade.hpp`). Leaning
-forward makes the robot accelerate forward (about 6 m/s^2 per rad for the
+forward makes the robot accelerate forward (about 7 m/s^2 per rad for the
 default parameters), so a positive velocity error asks for a positive lean.
 
 Tuning was done on the linearized model with the loop closed (states
@@ -106,6 +107,7 @@ Tuning was done on the linearized model with the loop closed (states
 - Chosen `Kv = 0.25`, `Ki_v = 0.2` (about 1.5x margin): all non-zero poles are
   at -1.05 rad/s or faster, i.e. it takes about 4 s to settle.
 
-Simulated (`config/robot.cfg`): after the shove at 1.5 s the drift decays to
+Simulated (original 80 mm wheels, push 1.5 rad/s at 1.5 s, step at 6 s): after
+the shove the drift decays to
 under 1 mm/s by 6 s; the 0.2 m/s step at 6 s peaks at 0.23 m/s (about 17 %
 overshoot) and settles. Peak torque stays below 0.06 N*m.
