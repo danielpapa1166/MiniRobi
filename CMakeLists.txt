@@ -41,6 +41,12 @@ add_executable(test_closed_loop sim/test_closed_loop.cpp)
 target_link_libraries(test_closed_loop PRIVATE minirobi_controller)
 add_test(NAME closed_loop
          COMMAND test_closed_loop ${CMAKE_SOURCE_DIR}/config/robot.cfg)
+add_test(NAME closed_loop_lqr
+         COMMAND test_closed_loop ${CMAKE_SOURCE_DIR}/config/robot.cfg
+                 --controller 3)
+add_test(NAME closed_loop_lqr_opposite
+         COMMAND test_closed_loop ${CMAKE_SOURCE_DIR}/config/robot.cfg
+                 --controller 3 --opposite-lean)
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
