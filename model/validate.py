@@ -20,26 +20,7 @@ import sympy as sp
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import derive  # noqa: E402
-
-PARAM_KEYS = [
-    "wheel_mass",
-    "wheel_radius",
-    "wheel_inertia",
-    "body_mass",
-    "body_com_height",
-    "body_inertia",
-    "gravity",
-]
-
-
-def read_config(path):
-    values = {}
-    for line in pathlib.Path(path).read_text().splitlines():
-        line = line.split("#")[0]
-        if "=" in line:
-            key, value = line.split("=")
-            values[key.strip()] = float(value)
-    return values
+from config import PARAM_KEYS, read_config  # noqa: E402
 
 
 def run_probe(probe, config, rows):

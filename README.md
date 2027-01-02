@@ -8,3 +8,5 @@
 
 </div>
 
+[Discrete LQR design and gain regeneration](docs/lqr.md).
+

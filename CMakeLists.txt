@@ -40,4 +40,21 @@ if(Python3_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/model/validate.py
             --probe $<TARGET_FILE:model_probe> --sim $<TARGET_FILE:minirobi_sim>
             --config ${CMAKE_SOURCE_DIR}/config/robot.cfg)
+
+  execute_process(
+    COMMAND ${Python3_EXECUTABLE} -c "import numpy, scipy, sympy"
+    RESULT_VARIABLE LQR_PYTHON_IMPORT_RESULT
+    OUTPUT_QUIET ERROR_QUIET)
+  if(LQR_PYTHON_IMPORT_RESULT EQUAL 0)
+    add_test(
+      NAME lqr_design
+      COMMAND ${Python3_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/model/test_design_lqr.py)
+    add_test(
+      NAME lqr_gains_check
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/model/design_lqr.py
+              --config ${CMAKE_SOURCE_DIR}/config/robot.cfg --check)
+  else()
+    message(STATUS "LQR design tests skipped: need NumPy, SciPy and SymPy")
+  endif()
 endif()
