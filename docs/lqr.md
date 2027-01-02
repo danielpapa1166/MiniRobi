@@ -53,5 +53,17 @@ CTest includes `lqr_design` and `lqr_gains_check`. Always run the explicit
 skipped. Python packages are only needed for offline design and model tests;
 the C++ simulator builds and runs without them.
 
-Controller mode 3 will be connected in a subsequent implementation step.
-The default remains mode 2 (cascade); velocity tracking belongs to cascade.
+To run LQR, copy `config/robot.cfg` to `config/lqr.cfg` and set `controller = 3`
+in the copy. Keep `velocity_ref = 0`; nonzero velocity references are rejected
+in LQR mode because it regulates position at zero. Velocity tracking belongs
+to cascade mode 2, which remains the default.
+
+```sh
+build/minirobi_sim config/lqr.cfg build/lqr.csv
+python3 viz/animate.py build/lqr.csv
+```
+
+The runtime loads only the four generated gains and the existing torque limit;
+Q/R and Python are needed only for offline design. Modes 0 through 2 continue
+to accept configs without LQR keys. LQR runs at the configured control rate,
+holding torque over the same nonlinear RK4 plant substeps as other modes.

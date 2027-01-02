@@ -32,6 +32,11 @@ add_executable(test_lqr controller/test_lqr.cpp)
 target_link_libraries(test_lqr PRIVATE minirobi_controller)
 add_test(NAME lqr COMMAND test_lqr)
 
+add_executable(test_setup sim/test_setup.cpp)
+target_link_libraries(test_setup PRIVATE minirobi_controller)
+add_test(NAME setup
+         COMMAND test_setup ${CMAKE_SOURCE_DIR}/config/robot.cfg)
+
 add_executable(test_closed_loop sim/test_closed_loop.cpp)
 target_link_libraries(test_closed_loop PRIVATE minirobi_controller)
 add_test(NAME closed_loop

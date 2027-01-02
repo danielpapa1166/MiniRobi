@@ -1,20 +1,25 @@
 #pragma once
 
 #include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <string>
 
 #include "cascade.hpp"
 #include "config.hpp"
+#include "lqr.hpp"
 #include "pid.hpp"
 #include "plant.hpp"
 
 namespace minirobi {
 
-enum class ControllerMode { None = 0, AnglePid = 1, Cascade = 2 };
+enum class ControllerMode { None = 0, AnglePid = 1, Cascade = 2, Lqr = 3 };
 
 struct Setup {
     Params plant;
     ctrl::PidGains gains;
     ctrl::VelocityGains velocity_gains;
+    ctrl::LqrGains lqr_gains;
     ControllerMode controller = ControllerMode::None;
     double control_dt = 0.005;
     int substeps = 1;
@@ -50,6 +55,28 @@ inline Setup load_setup(const Config& cfg) {
     setup.push_theta_dot = get(cfg, "push_theta_dot");
     setup.velocity_ref = get(cfg, "velocity_ref");
     setup.velocity_ref_time = get(cfg, "velocity_ref_time");
+    if (setup.controller == ControllerMode::Lqr) {
+        const auto lqr_value = [&](const char* key) {
+            const double value = get(cfg, key);
+            if (!std::isfinite(value) ||
+                std::abs(value) > std::numeric_limits<ctrl::Real>::max()) {
+                throw std::runtime_error(
+                    std::string("LQR config value must be finite and fit ") +
+                    "the controller scalar: " + key);
+            }
+            return static_cast<ctrl::Real>(value);
+        };
+        setup.lqr_gains.kx = lqr_value("lqr_kx");
+        setup.lqr_gains.kv = lqr_value("lqr_kv");
+        setup.lqr_gains.ktheta = lqr_value("lqr_ktheta");
+        setup.lqr_gains.komega = lqr_value("lqr_komega");
+        setup.lqr_gains.torque_limit = lqr_value("torque_limit");
+        if (setup.velocity_ref != 0.0) {
+            throw std::runtime_error(
+                "LQR regulates zero position; velocity_ref must be zero "
+                "(velocity tracking requires cascade mode 2)");
+        }
+    }
     return setup;
 }
 
@@ -68,6 +95,7 @@ bool simulate(const Setup& setup, Logger&& log) {
     const double fall_angle = std::acos(-1.0) / 2.0;
     ctrl::AnglePid pid(setup.gains);
     ctrl::Cascade cascade(setup.gains, setup.velocity_gains);
+    ctrl::Lqr lqr(setup.lqr_gains);
     State s{0.0, 0.0, setup.theta0, 0.0};
     bool pushed = false;
 
@@ -89,6 +117,8 @@ bool simulate(const Setup& setup, Logger&& log) {
             cascade.set_velocity_setpoint(
                 static_cast<ctrl::Real>(ref_active ? setup.velocity_ref : 0.0));
             tau = cascade.step(measure(s), dt);
+        } else if (setup.controller == ControllerMode::Lqr) {
+            tau = lqr.step(measure(s), dt);
         }
         log(t, s, tau);
 
