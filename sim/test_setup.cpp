@@ -83,7 +83,37 @@ int main(int argc, char** argv) {
     for (double velocity : {-0.2, 0.2}) {
         auto moving = cfg;
         moving["velocity_ref"] = velocity;
-        expect_error(moving, "velocity_ref must be zero");
+        expect(load_setup(moving).velocity_ref == velocity,
+               "LQR accepts moving references");
+    }
+    for (const char* key : {"lqr_max_speed", "lqr_max_accel",
+                            "lqr_max_position_lead"}) {
+        for (double value : {0.0, -0.1, 1e-100}) {
+            auto bad = cfg;
+            bad[key] = value;
+            expect_error(bad, key);
+        }
+        for (double value : invalid) {
+            auto bad = cfg;
+            bad[key] = value;
+            expect_error(bad, key);
+        }
+    }
+    for (const char* key : {"velocity_ref", "velocity_ref_time",
+                            "velocity_ref_stop_time"}) {
+        for (double value : invalid) {
+            if (std::isfinite(value) && std::string(key) != "velocity_ref") {
+                continue;
+            }
+            auto bad = cfg;
+            bad[key] = value;
+            expect_error(bad, key);
+        }
+    }
+    for (double rate : {0.0, -1.0, 1e-300, 1e300}) {
+        auto bad = cfg;
+        bad["control_rate_hz"] = rate;
+        expect_error(bad, "control_rate_hz");
     }
 
     // Neither cost weights nor generated gains are required by older modes.
@@ -108,6 +138,8 @@ int main(int argc, char** argv) {
     }
     expect(load_setup(legacy).controller == ControllerMode::Lqr,
            "LQR runtime needs no cost weights");
+    expect(load_setup(legacy).reference_limits.max_speed == 0.4f,
+           "old LQR config gets reference defaults");
     for (const char* key : keys) {
         legacy[key] = invalid[0];
     }
@@ -146,6 +178,44 @@ int main(int argc, char** argv) {
             });
         expect(!fell && samples == 3, "short simulation completes");
     }
+
+    auto schedule = cfg;
+    schedule["theta0"] = 0;
+    schedule["push_theta_dot"] = 0;
+    schedule["velocity_ref"] = 0.3;
+    schedule["velocity_ref_time"] = 0.003;
+    schedule["velocity_ref_stop_time"] = 0.009;
+    schedule["t_end"] = 0.015;
+    const auto scheduled = load_setup(schedule);
+    int rows = 0;
+    simulate(scheduled, [&](double, const State&, double,
+                            const ReferenceLog& ref) {
+        if (rows == 0) {
+            expect(ref.v_cmd == 0 && ref.v_ref == 0 && ref.x_ref == 0,
+                   "command not applied early");
+        } else if (rows == 1) {
+            expect(ref.v_cmd == 0.3 && std::abs(ref.v_ref - 0.0025) < 1e-8 &&
+                       ref.x_ref == 0, "slew before control, integrate after");
+        } else {
+            expect(ref.v_cmd == 0 && ref.v_ref == 0 &&
+                       std::abs(ref.x_ref - 0.0000125) < 1e-10,
+                   "stop preserves exactly one integrated interval");
+        }
+        ++rows;
+    });
+    expect(rows == 4, "scheduled log covers all control ticks");
+
+    schedule["velocity_ref_2"] = -0.3;
+    expect_error(schedule, "velocity_ref_time_2");
+    schedule["velocity_ref_time_2"] = 0.007;
+    schedule["push_time_2"] = 0.012;
+    expect_error(schedule, "push_theta_dot_2");
+    schedule["push_theta_dot_2"] = 0.2;
+    expect(load_setup(schedule).velocity_changes.size() == 1 &&
+               load_setup(schedule).pushes.size() == 1,
+           "extra command and push loaded");
+    schedule["velocity_ref_2"] = std::numeric_limits<double>::quiet_NaN();
+    expect_error(schedule, "velocity_ref_2");
 
     if (failures == 0) {
         std::printf("all setup tests passed\n");

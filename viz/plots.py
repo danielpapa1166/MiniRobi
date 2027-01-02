@@ -9,7 +9,7 @@ SIGNALS = {
     "x_dot": "Velocity [m/s]",
     "theta": "Tilt [rad]",
     "theta_dot": "Pitch rate [rad/s]",
-    "tau": "Combined motor torque [N m]",
+    "tau": "Torque [N m]",
 }
 
 
@@ -30,7 +30,8 @@ def read_log(path):
     required = {"t", *SIGNALS}
     if not required.issubset(data.dtype.names or ()) or not data.size:
         raise ValueError(f"{path}: expected nonempty simulator CSV")
-    for key in required:
+    for key in required | ({"v_cmd", "v_ref", "x_ref"} &
+                           set(data.dtype.names)):
         if not np.all(np.isfinite(data[key])):
             raise ValueError(f"{path}: nonfinite {key} samples")
     if np.any(np.diff(data["t"]) <= 0):
@@ -64,14 +65,29 @@ def populate_signals(axes, runs, fields=tuple(SIGNALS)):
         for index, (label, params, data) in enumerate(runs):
             style = "-" if index == 0 else "--"
             ax.plot(data["t"], data[field], style, label=label, lw=1.5)
+            names = data.dtype.names
+            if field == "x_dot" and "v_cmd" in names:
+                ax.plot(data["t"], data["v_cmd"], ":", lw=1,
+                        color=f"C{index}", alpha=0.6, label=f"{label} command")
+            reference = "v_ref" if field == "x_dot" else "x_ref"
+            if ((field == "x_dot" and "v_ref" in names) or
+                (field == "x" and "x_ref" in names and
+                 params.get("controller") == 3)):
+                ax.plot(data["t"], data[reference], "-.", lw=1.1,
+                        color=f"C{index}", label=f"{label} reference")
         params, data = runs[0][1:]
         ax.axhline(0, color="0.7", lw=0.7, zorder=0)
-        push = params.get("push_time", -1)
-        if (params.get("push_theta_dot", 0) != 0
-                and data["t"][0] <= push <= data["t"][-1]):
-            ax.axvline(
-                push, color="0.4", ls=":", lw=1, label="Push",
-            )
+        push_keys = [key for key in params if key == "push_time" or
+                     key.startswith("push_time_")]
+        labelled_push = False
+        for key in push_keys:
+            suffix = key[len("push_time"):]
+            push = params[key]
+            if (params.get("push_theta_dot" + suffix, 0) != 0
+                    and data["t"][0] <= push <= data["t"][-1]):
+                ax.axvline(push, color="0.4", ls=":", lw=1,
+                           label=None if labelled_push else "Push")
+                labelled_push = True
         if field == "tau" and params.get("torque_limit", 0) > 0:
             limit = params["torque_limit"]
             for sign in (-1, 1):
@@ -80,7 +96,8 @@ def populate_signals(axes, runs, fields=tuple(SIGNALS)):
                     label="Torque clamp" if sign == 1 else None,
                 )
         if (field == "x_dot" and params.get("controller") == 2
-                and params.get("velocity_ref", 0) != 0):
+                and params.get("velocity_ref", 0) != 0
+                and "v_ref" not in data.dtype.names):
             reference = np.where(
                 data["t"] >= params.get("velocity_ref_time", 0),
                 params["velocity_ref"], 0,

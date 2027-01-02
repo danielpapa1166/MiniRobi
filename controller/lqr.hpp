@@ -1,6 +1,6 @@
 #pragma once
 
-#include "types.hpp"
+#include "longitudinal_reference.hpp"
 
 namespace minirobi {
 namespace ctrl {
@@ -13,7 +13,7 @@ struct LqrGains {
     Real torque_limit = 0;  // N*m, output clamp; <= 0 = unlimited
 };
 
-// Stationary regulation at the origin: tau = -K * [x, v, theta, omega].
+// Tracking: tau = -K * [x - x_ref, v - v_ref, theta, omega].
 // Gains are designed offline for a fixed sample period; dt is unused.
 class Lqr {
 public:
@@ -24,9 +24,16 @@ public:
     void reset() {
     }
 
-    Real step(const Measurement& m, Real /* dt */) const {
-        const Real tau = -(gains_.kx * m.wheel_position
-                         + gains_.kv * m.wheel_velocity
+    Real step(const Measurement& m, Real dt) const {
+        return step(m, dt, LongitudinalReference{});
+    }
+
+    Real step(const Measurement& m, Real /* dt */,
+              const LongitudinalReference& reference) const {
+        const Real tau = -(gains_.kx *
+                             (m.wheel_position - reference.position)
+                         + gains_.kv *
+                             (m.wheel_velocity - reference.velocity)
                          + gains_.ktheta * m.theta
                          + gains_.komega * m.theta_dot);
         return clamp_symmetric(tau, gains_.torque_limit);

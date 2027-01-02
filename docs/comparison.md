@@ -3,11 +3,11 @@
 [Issue #5](https://github.com/danielpapa1166/MiniRobi/issues/5) is implemented
 by `viz/compare.py`. It runs the existing C++ nonlinear simulator twice with
 temporary config copies, selecting cascade PID (mode 2) and LQR (mode 3).
-Both copies force `velocity_ref = 0`; every other scenario and plant setting
-is identical. The source config and gains are left unchanged. This compares
-stationary disturbance recovery: the current LQR has no velocity tracking
-reference, so a nonzero velocity-step comparison would require another
-controller design.
+Both copies force all velocity commands to zero; every other scenario and
+plant setting is identical. The source config and gains are left unchanged.
+This harness compares stationary disturbance recovery. LQR now also supports
+[moving references](lqr-tracking.md), but this comparison deliberately retains
+the original stationary benchmark and its zero-reference metric definitions.
 
 Install NumPy, Matplotlib and Pillow for plots and GIF export:
 

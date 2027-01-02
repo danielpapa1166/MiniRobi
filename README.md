@@ -10,5 +10,7 @@
 
 [Discrete LQR design and gain regeneration](docs/lqr.md).
 
+[LQR forward/reverse motion, braking and position hold](docs/lqr-tracking.md).
+
 [Controller comparison and time-series visualization](docs/comparison.md).
 

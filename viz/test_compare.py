@@ -72,6 +72,8 @@ class MetricTests(unittest.TestCase):
         result = summarize(params, data)
         self.assertEqual(result["saturation_percent"], 50)
         self.assertEqual(result["lean_settling_s"], 0.5)
+        params.update(push_time_2=1.4, push_theta_dot_2=0.2)
+        self.assertEqual(summarize(params, data)["lean_settling_s"], 0)
 
     def test_failed_or_truncated_runs_never_claim_settling(self):
         params = dict(control_rate_hz=2, t_end=2, torque_limit=0.1)
@@ -115,6 +117,11 @@ class LogTests(unittest.TestCase):
             path.write_text("t,x\n0,0\n")
             with self.assertRaisesRegex(ValueError, "simulator CSV"):
                 read_log(path)
+            path.write_text(
+                "t,x,x_dot,theta,theta_dot,tau,v_ref\n0,0,0,0,0,0,nan\n",
+            )
+            with self.assertRaisesRegex(ValueError, "nonfinite v_ref"):
+                read_log(path)
 
 
 class IntegrationTests(unittest.TestCase):
@@ -123,7 +130,10 @@ class IntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
             config = tmp / "input.cfg"
-            config.write_text(source + "\nvelocity_ref = 0.2\n")
+            config.write_text(
+                source + "\nvelocity_ref = 0.2\n"
+                "velocity_ref_2 = -0.2\nvelocity_ref_time_2 = 4\n",
+            )
             original = config.read_text()
             runs = run_comparison(SIM, config, tmp / "logs")
             self.assertEqual(config.read_text(), original)
@@ -134,6 +144,7 @@ class IntegrationTests(unittest.TestCase):
                 if key != "controller":
                     self.assertEqual(value, lqr[key], key)
             self.assertEqual(lqr["velocity_ref"], 0)
+            self.assertEqual(lqr["velocity_ref_2"], 0)
             np.testing.assert_array_equal(runs[0][2]["t"], runs[1][2]["t"])
             for _, params, data in runs:
                 result = summarize(params, data)
@@ -173,6 +184,57 @@ class IntegrationTests(unittest.TestCase):
             self.assertEqual(frames[-1], 2)
             fig.canvas.draw()
             plt.close(fig)
+
+    def test_tracking_csv_overrides_and_reference_plots(self):
+        original = CONFIG.read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            log = tmp / "tracking.csv"
+            subprocess.run([
+                str(SIM), str(CONFIG), str(log), "controller=3",
+                "velocity_ref=0.3", "velocity_ref_time=2",
+                "velocity_ref_stop_time=6",
+            ], check=True)
+            self.assertEqual(CONFIG.read_text(), original)
+            params, data = read_log(log)
+            self.assertEqual(data.dtype.names, (
+                "t", "x", "x_dot", "theta", "theta_dot", "tau",
+                "v_cmd", "v_ref", "x_ref",
+            ))
+            self.assertAlmostEqual(params["velocity_ref"], 0.3)
+            command = np.where((data["t"] >= 2) & (data["t"] < 6), 0.3, 0)
+            np.testing.assert_allclose(data["v_cmd"], command)
+            np.testing.assert_allclose(
+                data["x_ref"][1:] - data["x_ref"][:-1],
+                data["v_ref"][:-1] / params["control_rate_hz"],
+                atol=2e-7, rtol=0,
+            )
+            torque = -(
+                params["lqr_kx"] * (data["x"] - data["x_ref"])
+                + params["lqr_kv"] * (data["x_dot"] - data["v_ref"])
+                + params["lqr_ktheta"] * data["theta"]
+                + params["lqr_komega"] * data["theta_dot"]
+            )
+            np.testing.assert_allclose(
+                data["tau"], np.clip(torque, -params["torque_limit"],
+                                     params["torque_limit"]), atol=1e-6,
+            )
+            self.assertAlmostEqual(data["x_ref"][-1], 1.2, places=4)
+            self.assertLess(abs(data["x"][-1] - data["x_ref"][-1]), 0.01)
+            fig, axes = plot_signals([("LQR", params, data)])
+            self.assertIn("LQR reference", [
+                line.get_label() for line in axes[0].lines
+            ])
+            self.assertIn("LQR command", [
+                line.get_label() for line in axes[1].lines
+            ])
+            save_figure(fig, tmp / "tracking.png")
+            plt.close(fig)
+            for override in ("invalid", "velocity_ref=nan", "velocity_ref=2x"):
+                result = subprocess.run([
+                    str(SIM), str(CONFIG), str(log), "controller=3", override,
+                ], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
 
     def test_failure_cli_saves_evidence_and_returns_nonzero(self):
         with tempfile.TemporaryDirectory() as tmp:

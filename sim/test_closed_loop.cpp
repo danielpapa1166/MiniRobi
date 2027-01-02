@@ -1,7 +1,9 @@
 // Usage: test_closed_loop <config.cfg> [--controller 0..3] [--opposite-lean]
+//        [--scenario stationary|forward|reverse|reversal|pushes]
 // The controller from the config must keep the robot upright from the initial
 // lean, recover from the push and, for the cascade, stop the drift and track
-// the velocity step. LQR must return to zero position and velocity.
+// the velocity step. Stationary LQR returns to the origin; moving-reference
+// scenarios must stop at their final target.
 
 #include <algorithm>
 #include <cmath>
@@ -13,11 +15,13 @@
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::printf("usage: %s <config.cfg> [--controller 0..3] "
-                    "[--opposite-lean]\n", argv[0]);
+                    "[--opposite-lean] [--scenario "
+                    "stationary|forward|reverse|reversal|pushes]\n", argv[0]);
         return 2;
     }
     auto cfg = minirobi::read_config(argv[1]);
     bool opposite_lean = false;
+    std::string scenario = "stationary";
     for (int i = 2; i < argc; ++i) {
         const std::string option = argv[i];
         if (option == "--controller" && i + 1 < argc) {
@@ -29,12 +33,37 @@ int main(int argc, char** argv) {
             cfg["controller"] = mode[0] - '0';
         } else if (option == "--opposite-lean") {
             opposite_lean = true;
+        } else if (option == "--scenario" && i + 1 < argc) {
+            scenario = argv[++i];
         } else {
             std::printf("unknown or incomplete option: %s\n", argv[i]);
             return 2;
         }
     }
-    if (minirobi::get(cfg, "controller") == 3) {
+    const bool tracking = scenario != "stationary";
+    if (tracking) {
+        if (scenario != "forward" && scenario != "reverse" &&
+            scenario != "reversal" && scenario != "pushes") {
+            std::printf("unknown scenario: %s\n", scenario.c_str());
+            return 2;
+        }
+        cfg["controller"] = 3;
+        cfg["velocity_ref"] = scenario == "reverse" ? -0.3 : 0.3;
+        cfg["velocity_ref_time"] = 2;
+        cfg["velocity_ref_stop_time"] = 6;
+        cfg["t_end"] = 12;
+        if (scenario == "reversal") {
+            cfg["velocity_ref_2"] = -0.3;
+            cfg["velocity_ref_time_2"] = 6;
+            cfg["velocity_ref_stop_time"] = 12;
+            cfg["t_end"] = 18;
+        } else if (scenario == "pushes") {
+            cfg["push_theta_dot_2"] = 0.5;
+            cfg["push_time_2"] = 4;
+            cfg["push_theta_dot_3"] = 0.5;
+            cfg["push_time_3"] = 9;
+        }
+    } else if (minirobi::get(cfg, "controller") == 3) {
         cfg["velocity_ref"] = 0;
     }
     if (opposite_lean) {
@@ -57,11 +86,21 @@ int main(int argc, char** argv) {
     double max_position = 0.0;
     double velocity_before_step = 0.0;
     double last_time = -1.0;
+    double plateau_error = 0;
+    int plateau_samples = 0;
+    bool reference_timing = true;
+    bool slew_ok = true;
+    bool commands_ok = true;
+    minirobi::ReferenceLog previous_ref;
+    minirobi::ReferenceLog final_ref;
     bool finite = true;
     minirobi::State last{};
     const bool fell = minirobi::simulate(
-        setup, [&](double t, const minirobi::State& s, double tau) {
+        setup, [&](double t, const minirobi::State& s, double tau,
+                   const minirobi::ReferenceLog& ref) {
             finite = finite && std::isfinite(t) && std::isfinite(tau) &&
+                std::isfinite(ref.v_cmd) && std::isfinite(ref.v_ref) &&
+                std::isfinite(ref.x_ref) &&
                 std::all_of(s.begin(), s.end(), [](double value) {
                     return std::isfinite(value);
                 });
@@ -71,6 +110,40 @@ int main(int argc, char** argv) {
             if (t < setup.velocity_ref_time) {
                 velocity_before_step = s[1];
             }
+            if (tracking) {
+                double expected_command = 0;
+                if (t >= 2 && t < 6) {
+                    expected_command = scenario == "reverse" ? -0.3 : 0.3;
+                } else if (scenario == "reversal" && t >= 6 && t < 12) {
+                    expected_command = -0.3;
+                }
+                commands_ok = commands_ok &&
+                    std::abs(ref.v_cmd - expected_command) < 1e-8;
+                const double plateau_start = scenario == "pushes" ? 5.5 : 4.5;
+                if ((t >= plateau_start && t <= 5.9) ||
+                    (scenario == "reversal" && t >= 10.5 && t <= 11.9)) {
+                    commands_ok = commands_ok &&
+                        std::abs(ref.v_ref - expected_command) < 1e-6;
+                    plateau_error = std::max(
+                        plateau_error, std::abs(s[1] - ref.v_ref));
+                    ++plateau_samples;
+                }
+                if (last_time >= 0) {
+                    // This nominal trajectory must leave the guard inactive.
+                    const double integrated = previous_ref.x_ref +
+                        previous_ref.v_ref * setup.control_dt;
+                    reference_timing = reference_timing &&
+                        std::abs(ref.x_ref - integrated) < 2e-7;
+                    slew_ok = slew_ok &&
+                        std::abs(ref.v_ref - previous_ref.v_ref) <=
+                            setup.reference_limits.max_accel *
+                                setup.control_dt + 1e-6;
+                }
+                slew_ok = slew_ok && std::abs(ref.v_ref) <=
+                    setup.reference_limits.max_speed + 1e-6;
+                previous_ref = ref;
+            }
+            final_ref = ref;
             last_time = t;
             last = s;
         });
@@ -113,15 +186,42 @@ int main(int argc, char** argv) {
         }
     }
     if (setup.controller == minirobi::ControllerMode::Lqr) {
-        if (std::abs(last[0]) >= 0.01 || std::abs(last[1]) >= 0.01) {
-            std::printf("FAIL position not regulated: x %g m, v %g m/s\n",
-                        last[0], last[1]);
+        if (std::abs(last[0] - final_ref.x_ref) >= 0.01 ||
+            std::abs(last[1]) >= 0.01) {
+            std::printf("FAIL position not regulated: x %g m, ref %g m, "
+                        "v %g m/s\n", last[0], final_ref.x_ref, last[1]);
             ++failures;
         }
-        if (max_position >= 0.1) {
+        if (!tracking && max_position >= 0.1) {
             std::printf("FAIL displacement too large: %g m\n", max_position);
             ++failures;
         }
+    }
+    if (tracking) {
+        if (!reference_timing || !slew_ok || !commands_ok ||
+            final_ref.v_ref != 0) {
+            std::printf("FAIL reference integration, slew or final stop\n");
+            ++failures;
+        }
+        if (plateau_samples == 0 || plateau_error > 0.03) {
+            std::printf("FAIL plateau error %g m/s (%d samples)\n",
+                        plateau_error, plateau_samples);
+            ++failures;
+        }
+        if (scenario != "reversal") {
+            const double expected = scenario == "reverse" ? -1.2 : 1.2;
+            if (std::abs(final_ref.x_ref - expected) > 0.001) {
+                std::printf("FAIL reference %g m, expected %g m\n",
+                            final_ref.x_ref, expected);
+                ++failures;
+            }
+        } else if (std::abs(final_ref.x_ref + 0.42) > 0.001) {
+            std::printf("FAIL reversal reference %g m, expected -0.42 m\n",
+                        final_ref.x_ref);
+            ++failures;
+        }
+        std::printf("%s: final reference %.9g m, plateau error %.9g m/s\n",
+                    scenario.c_str(), final_ref.x_ref, plateau_error);
     }
     if (failures == 0) {
         std::printf("closed loop ok: max lean %g rad, max torque %g N*m, "

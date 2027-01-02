@@ -1,11 +1,16 @@
 # Discrete LQR design
 
-The host tool designs stationary position regulation at the origin with
+The host tool designs four-state feedback with
 `state = [x, x_dot, theta, theta_dot]` and combined motor torque
-`tau = -K @ state`. It reuses `model/derive.py`, including the motor's reaction
-torque on the body. It discretizes the upright linearization using an exact
+`tau = -K @ (state - reference)`. It reuses `model/derive.py`, including the
+motor's reaction torque on the body. It discretizes upright using an exact
 zero-order hold at `1 / control_rate_hz`, then solves the discrete Riccati
 equation. The nonlinear plant remains the simulation model.
+
+With no motion command the reference stays at the initial position. For
+velocity commands, mode 3 now generates a moving position reference with the
+same K; see [moving-reference LQR](lqr-tracking.md) for driving, braking and
+holding the final target.
 
 Install NumPy, SciPy and SymPy in your Python environment, for example:
 
@@ -54,18 +59,18 @@ CTest includes `lqr_design` and `lqr_gains_check`. Always run the explicit
 skipped. Python packages are only needed for offline design and model tests;
 the C++ simulator builds and runs without them.
 
-To run LQR, copy `config/robot.cfg` to `config/lqr.cfg` and set `controller = 3`
-in the copy. Keep `velocity_ref = 0`; nonzero velocity references are rejected
-in LQR mode because it regulates position at zero. Velocity tracking belongs
-to cascade mode 2, which remains the default.
+To run stationary LQR, select `controller = 3` with the default zero command.
+Numeric command-line overrides avoid maintaining a second plant config.
+Cascade mode 2 remains the default.
 
 ```sh
-build/minirobi_sim config/lqr.cfg build/lqr.csv
+build/minirobi_sim config/robot.cfg build/lqr.csv controller=3
 python3 viz/animate.py build/lqr.csv
 ```
 
 The LQR runtime needs the four generated gains and the existing torque limit;
-it does not read Q/R. Python is needed only for offline design and model tests.
+its reference limits have defaults for old configs. It does not read Q/R.
+Python is needed only for offline design and model tests.
 Modes 0 through 2 continue to accept configs without LQR keys. LQR runs at the
 configured control rate, holding torque over the same nonlinear RK4 plant
 substeps as other modes.
@@ -88,10 +93,10 @@ build/test_closed_loop config/robot.cfg --controller 3
 build/test_closed_loop config/robot.cfg --controller 3 --opposite-lean
 ```
 
-Controller overrides are applied before setup loading. LQR regressions force
-the velocity reference to zero; the simulator itself rejects a nonzero LQR
-velocity reference. The original one-argument test invocation and cascade
-checks remain available.
+Controller overrides are applied before setup loading. Stationary LQR
+regressions force the first velocity command to zero. Separate forward,
+reverse, reversal and push scenarios test moving references. The original
+one-argument test invocation and cascade checks remain available.
 
 Both LQR regressions require a full run without a fall, finite logged states
 and torques, peak absolute pitch at most `0.3 rad`, final absolute pitch below

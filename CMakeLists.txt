@@ -32,6 +32,11 @@ add_executable(test_lqr controller/test_lqr.cpp)
 target_link_libraries(test_lqr PRIVATE minirobi_controller)
 add_test(NAME lqr COMMAND test_lqr)
 
+add_executable(test_longitudinal_reference
+               controller/test_longitudinal_reference.cpp)
+target_link_libraries(test_longitudinal_reference PRIVATE minirobi_controller)
+add_test(NAME longitudinal_reference COMMAND test_longitudinal_reference)
+
 add_executable(test_setup sim/test_setup.cpp)
 target_link_libraries(test_setup PRIVATE minirobi_controller)
 add_test(NAME setup
@@ -47,6 +52,12 @@ add_test(NAME closed_loop_lqr
 add_test(NAME closed_loop_lqr_opposite
          COMMAND test_closed_loop ${CMAKE_SOURCE_DIR}/config/robot.cfg
                  --controller 3 --opposite-lean)
+
+foreach(SCENARIO forward reverse reversal pushes)
+  add_test(NAME closed_loop_lqr_${SCENARIO}
+           COMMAND test_closed_loop ${CMAKE_SOURCE_DIR}/config/robot.cfg
+                   --scenario ${SCENARIO})
+endforeach()
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)

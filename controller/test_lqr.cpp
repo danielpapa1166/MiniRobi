@@ -95,6 +95,31 @@ int main() {
     expect_near("after reset", resettable.step(combined, dt), 2.125f);
     expect_near("no history", resettable.step(Measurement{}, dt), 0);
 
+    const LongitudinalReference target{1.25f, -0.5f};
+    Measurement tracking{};
+    tracking.wheel_position = target.position;
+    tracking.wheel_velocity = target.velocity;
+    expect_near("zero tracking error", lqr.step(tracking, dt, target), 0);
+    tracking.wheel_position += 0.25f;
+    expect_near("reference position", lqr.step(tracking, dt, target), -0.5f);
+    tracking.wheel_position = target.position;
+    tracking.wheel_velocity -= 0.5f;
+    expect_near("reference velocity", lqr.step(tracking, dt, target), 1.5f);
+    tracking.theta = 0.125f;
+    tracking.theta_dot = -0.25f;
+    expect_near("tracking named fields", lqr.step(tracking, dt, target),
+                2.625f);
+    expect_near("tracking dt independent", lqr.step(tracking, 0.1f, target),
+                2.625f);
+    LqrGains tracking_limit = gains;
+    tracking_limit.torque_limit = 0.2f;
+    const Lqr limited_tracking(tracking_limit);
+    expect_near("tracking clamp +",
+                limited_tracking.step(tracking, dt, target), 0.2f);
+    tracking.wheel_position = target.position + 10;
+    expect_near("tracking clamp -",
+                limited_tracking.step(tracking, dt, target), -0.2f);
+
     if (failures == 0) {
         std::printf("all lqr tests passed\n");
     }

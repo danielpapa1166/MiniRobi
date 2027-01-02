@@ -75,10 +75,15 @@ def summarize(params, data, lean_band=0.005, velocity_band=0.01):
         if peak_torque > limit * (1 + 1e-6):
             status = "torque limit exceeded"
     start = float(t[0])
-    push = params.get("push_time", -1)
-    if params.get("push_theta_dot", 0) != 0 and push <= end:
+    pushes = [
+        value for key, value in params.items()
+        if (key == "push_time" or key.startswith("push_time_"))
+        and params.get("push_theta_dot" + key[len("push_time"):], 0) != 0
+        and value <= end
+    ]
+    if pushes:
         # The simulator applies an off-grid push at the next control tick.
-        push_index = int(np.searchsorted(t, max(0, push)))
+        push_index = int(np.searchsorted(t, max(0, max(pushes))))
         if push_index < len(t):
             start = float(t[push_index])
     settled = status == "completed"
@@ -145,6 +150,10 @@ def run_comparison(sim, config, output_dir, torque_limit=None):
     overrides = (
         "\n# Shared stationary comparison scenario\nvelocity_ref = 0\n"
     )
+    for key in cfg:
+        if (key.startswith("velocity_ref_") and
+                key[len("velocity_ref_"):].isdigit()):
+            overrides += f"{key} = 0\n"
     if torque_limit is not None:
         if not math.isfinite(torque_limit) or torque_limit < 0:
             raise ValueError("torque limit must be finite and nonnegative")
