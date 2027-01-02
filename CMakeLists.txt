@@ -72,4 +72,22 @@ if(Python3_FOUND)
   else()
     message(STATUS "LQR design tests skipped: need NumPy, SciPy and SymPy")
   endif()
+
+  execute_process(
+    COMMAND ${CMAKE_COMMAND} -E env
+            "MPLCONFIGDIR=${CMAKE_BINARY_DIR}/matplotlib"
+            ${Python3_EXECUTABLE} -c "import numpy, matplotlib, PIL"
+    RESULT_VARIABLE VIZ_PYTHON_IMPORT_RESULT
+    OUTPUT_QUIET ERROR_QUIET)
+  if(VIZ_PYTHON_IMPORT_RESULT EQUAL 0)
+    add_test(
+      NAME comparison
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/viz/test_compare.py
+              --sim $<TARGET_FILE:minirobi_sim>
+              --config ${CMAKE_SOURCE_DIR}/config/robot.cfg)
+    set_tests_properties(comparison PROPERTIES ENVIRONMENT
+      "MPLBACKEND=Agg;MPLCONFIGDIR=${CMAKE_BINARY_DIR}/matplotlib")
+  else()
+    message(STATUS "Comparison tests skipped: need NumPy, Matplotlib, Pillow")
+  endif()
 endif()

@@ -10,3 +10,5 @@
 
 [Discrete LQR design and gain regeneration](docs/lqr.md).
 
+[Controller comparison and time-series visualization](docs/comparison.md).
+
